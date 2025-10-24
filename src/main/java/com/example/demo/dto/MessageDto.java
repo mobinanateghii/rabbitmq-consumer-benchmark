@@ -13,4 +13,5 @@ import java.io.Serializable;
 @Builder
 public class MessageDto implements Serializable {
     private String content;
+    private Long totalStreamCount;
 }

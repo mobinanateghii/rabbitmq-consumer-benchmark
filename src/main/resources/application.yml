@@ -29,26 +29,67 @@ spring:
     port: 5672
     username: guest
     password: guest
-    listener:
-      simple:
-        acknowledge-mode: auto
+#    listener:
+#      simple:
+#        acknowledge-mode: auto
+#        concurrency: 1
+#        max-concurrency: 5
+#    template:
+#      exchange: exchangeTest
+#      routing-key: testKey
+#      default-receive-queue: testQueue
+
+myapp:
+  rabbitmq:
+    active-scenario: "scenario1"
+
+    scenarios:
+      scenario1:
+        exchange-name: exchangeTest
+        exchange-type: direct
+        queue-name: testQueue
+        routing-key: testKey
+        manual-ack: true
         concurrency: 1
-        max-concurrency: 5
-    template:
-      exchange: exchangeTest
-      routing-key: testKey
-      default-receive-queue: testQueue
+        prefetch: 1
+        processing-delay-ms: 5
+        log-interval: 1000
+
+      scenario2:
+        exchange-name: exchangeTest
+        exchange-type: direct
+        queue-name: testQueue
+        routing-key: testKey
+        manual-ack: true
+        concurrency: 5
+        prefetch: 5
+        processing-delay-ms: 2
+        log-interval: 1000
+
+      scenario3:
+        exchange-name: exchangeTest
+        exchange-type: fanout
+        queue-name: testQueue
+        routing-key: ""         # ignored in fanout
+        manual-ack: true
+        concurrency: 5
+        prefetch: 10
+        processing-delay-ms: 0
+        log-interval: 1000
+
+      scenario4:
+        exchange-name: exchangeTest
+        exchange-type: topic
+        queue-name: testQueue
+        routing-key: "test.#"
+        manual-ack: true
+        concurrency: 10
+        prefetch: 20
+        processing-delay-ms: 2
+        log-interval: 1000
 
 logging:
   level:
     org.springframework.amqp: INFO
     ir.example.demo: DEBUG
-
-myapp:
-  rabbitmq:
-    base-scenario:
-      exchange: test-exchange
-      queue: test-queue
-      routing-key: test.key
-
 

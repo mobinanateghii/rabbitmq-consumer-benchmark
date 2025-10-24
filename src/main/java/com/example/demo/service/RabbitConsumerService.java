@@ -77,11 +77,11 @@ public class RabbitConsumerService {
 
 
     private synchronized void finalized() {
-        // Flush to detailed per-message CSV
-        flushDetailToCsv();
-
         // Flush overview CSV
         flushOverviewCsv();
+
+        // Flush to detailed per-message CSV
+        flushDetailToCsv();
 
         // Reset context for next use
         resetContext();
@@ -157,7 +157,7 @@ public class RabbitConsumerService {
     }
 
     private synchronized void flushDetailToCsv() {
-        String fileName = String.format("benchmark_detail_results_%s_%d_.csv", rabbitScenario.getScenarioName(), System.currentTimeMillis());
+        String fileName = String.format("benchmark_detail_results_%s_%d_.csv", rabbitScenario.getScenarioName(), messageLogs.size());
         boolean fileExists = new File(fileName).exists();
 
         try (FileWriter writer = new FileWriter(fileName, true)) {

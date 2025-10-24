@@ -29,22 +29,13 @@ spring:
     port: 5672
     username: guest
     password: guest
-#    listener:
-#      simple:
-#        acknowledge-mode: auto
-#        concurrency: 1
-#        max-concurrency: 5
-#    template:
-#      exchange: exchangeTest
-#      routing-key: testKey
-#      default-receive-queue: testQueue
 
 myapp:
   rabbitmq:
-    active-scenario: "scenario1"
+    active-scenario: "fanout_broadcast"
 
     scenarios:
-      scenario1:
+      direct_sequential:
         exchange-name: exchangeTest
         exchange-type: direct
         queue-name: testQueue
@@ -55,7 +46,7 @@ myapp:
         processing-delay-ms: 5
         log-interval: 1000
 
-      scenario2:
+      direct_parallel:
         exchange-name: exchangeTest
         exchange-type: direct
         queue-name: testQueue
@@ -66,18 +57,18 @@ myapp:
         processing-delay-ms: 2
         log-interval: 1000
 
-      scenario3:
+      fanout_broadcast:
         exchange-name: exchangeTest
         exchange-type: fanout
         queue-name: testQueue
-        routing-key: ""         # ignored in fanout
+        routing-key: ""          # ignored in fanout
         manual-ack: true
         concurrency: 5
         prefetch: 10
         processing-delay-ms: 0
         log-interval: 1000
 
-      scenario4:
+      topic_high_concurrency:
         exchange-name: exchangeTest
         exchange-type: topic
         queue-name: testQueue
@@ -87,9 +78,4 @@ myapp:
         prefetch: 20
         processing-delay-ms: 2
         log-interval: 1000
-
-logging:
-  level:
-    org.springframework.amqp: INFO
-    ir.example.demo: DEBUG
 

@@ -34,7 +34,7 @@ spring:
 
 myapp:
   rabbitmq:
-    active-scenario: "direct_sequential"
+    active-scenario: "fanout_broadcast"
 
     scenarios:
       direct_sequential:
@@ -69,7 +69,7 @@ myapp:
           - name: fanoutQueue2
           - name: fanoutQueue3
         routing-key: ""          # ignored in fanout
-        manual-ack: true
+        manual-ack: false
         concurrency: 5
         prefetch: 10
         processing-delay-ms: 0

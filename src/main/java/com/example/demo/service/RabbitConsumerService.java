@@ -136,7 +136,7 @@ public class RabbitConsumerService {
             String queueNames = String.join(" | ",
                     rabbitScenario.getQueues().stream().map(QueueDefinition::getName).toList());
             String queueRoutingKey = String.join(" | ",
-                    rabbitScenario.getQueues().stream().map(QueueDefinition::getName).toList());
+                    rabbitScenario.getQueues().stream().map(QueueDefinition::getRoutingKey).toList());
 
             writer.write(String.format(
                     "%s,%s,%s,%s,%s,%b,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%d,%.2f%n",

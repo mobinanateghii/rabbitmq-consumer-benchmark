@@ -11,9 +11,9 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
@@ -21,12 +21,14 @@ import java.util.List;
 public class RabbitConfig {
     private final Environment env;
 
+    // --------- Scenario ----------
     @Bean
     public RabbitScenario rabbitScenario() {
         String active = env.getProperty("myapp.rabbitmq.active-scenario");
         return new RabbitScenario(env, active);
     }
 
+    // --------- RabbitAdmin ----------
     @Bean
     public RabbitAdmin rabbitAdmin(ConnectionFactory connectionFactory) {
         RabbitAdmin admin = new RabbitAdmin(connectionFactory);
@@ -34,50 +36,39 @@ public class RabbitConfig {
         return admin;
     }
 
+    // --------- Declarables (Queues + Exchange + Bindings) ----------
     @Bean
-    public List<Queue> queues(RabbitAdmin rabbitAdmin, RabbitScenario scenario) {
-        return scenario.getQueues().stream()
-                .map(def -> {
-                    Queue queue = new Queue(def.getName(), true);
-                    rabbitAdmin.declareQueue(queue);
-                    return queue;
-                }).toList();
-    }
+    public Declarables rabbitDeclarables(RabbitScenario scenario) {
+        List<Declarable> declarables = new ArrayList<>();
 
-    @Bean
-    public Exchange exchange(RabbitScenario scenario) {
-        return switch (scenario.getExchangeType().toLowerCase()) {
-            case "fanout" -> new FanoutExchange(scenario.getExchangeName(), true, false);
-            case "topic" -> new TopicExchange(scenario.getExchangeName(), true, false);
-            default -> new DirectExchange(scenario.getExchangeName(), true, false);
+        // Exchange
+        Exchange exchange = switch (scenario.getExchangeType().toLowerCase()) {
+            case "fanout" -> new FanoutExchange(scenario.getExchangeName());
+            case "topic" -> new TopicExchange(scenario.getExchangeName());
+            default -> new DirectExchange(scenario.getExchangeName());
         };
-    }
+        declarables.add(exchange);
 
-    @Bean
-    @Order(1)
-    public ApplicationRunner declareBindings(RabbitAdmin rabbitAdmin, List<Queue> queues, RabbitScenario scenario) {
-        return args -> {
-            Exchange exchange = exchange(scenario);
-            for (Queue q : queues) {
-                QueueDefinition def = scenario.getQueues().stream()
-                        .filter(d -> d.getName().equals(q.getName()))
-                        .findFirst()
-                        .orElseThrow();
+        // Queues + Bindings
+        for (QueueDefinition def : scenario.getQueues()) {
+            Queue queue = new Queue(def.getName(), true);
+            declarables.add(queue);
 
-                Binding binding;
-                if (exchange instanceof FanoutExchange fanout) {
-                    binding = BindingBuilder.bind(q).to(fanout);
-                } else if (exchange instanceof TopicExchange topic) {
-                    binding = BindingBuilder.bind(q).to(topic).with(def.getRoutingKey());
-                } else {
-                    binding = BindingBuilder.bind(q).to((DirectExchange) exchange).with(def.getRoutingKey());
-                }
-
-                rabbitAdmin.declareBinding(binding);
+            Binding binding;
+            if (exchange instanceof FanoutExchange) {
+                binding = BindingBuilder.bind(queue).to((FanoutExchange) exchange);
+            } else if (exchange instanceof TopicExchange) {
+                binding = BindingBuilder.bind(queue).to((TopicExchange) exchange).with(def.getRoutingKey());
+            } else {
+                binding = BindingBuilder.bind(queue).to((DirectExchange) exchange).with(def.getRoutingKey());
             }
-        };
+            declarables.add(binding);
+        }
+
+        return new Declarables(declarables);
     }
 
+    // --------- Listener Factory ----------
     @Bean
     public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(ConnectionFactory connectionFactory, RabbitScenario scenario) {
         SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
@@ -90,4 +81,13 @@ public class RabbitConfig {
         return factory;
     }
 
+    // --------- Purge Queue (Optional) ----------
+    @Bean
+    public ApplicationRunner purgeQueueOnStartup(RabbitAdmin rabbitAdmin, RabbitScenario scenario) {
+        return args -> {
+            for (String queueName : scenario.getQueueNames()) {
+                rabbitAdmin.purgeQueue(queueName, false);
+            }
+        };
+    }
 }

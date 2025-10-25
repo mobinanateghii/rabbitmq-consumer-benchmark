@@ -18,6 +18,7 @@ public class RabbitScenario {
     private final long processingDelayMs;
     private final int logInterval;
     private final List<QueueDefinition> queues;
+    private final String[] queueNames;
 
     public RabbitScenario(Environment env, String scenario) {
         String prefix = "myapp.rabbitmq.scenarios." + scenario + ".";
@@ -41,10 +42,7 @@ public class RabbitScenario {
             tempQueues.add(new QueueDefinition(name, key));
         }
         this.queues = Collections.unmodifiableList(tempQueues);
-    }
-
-    public String[] getQueueNames() {
-        return queues.stream().map(QueueDefinition::getName).toArray(String[]::new);
+        this.queueNames = queues.stream().map(QueueDefinition::getName).toArray(String[]::new);
     }
 
 }

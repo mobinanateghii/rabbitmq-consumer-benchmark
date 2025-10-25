@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @Builder
 public class MessageLog {
     private String message;
+    private String queueName;
     private long deliveryTag;
     private long receivedTime;
     private long ackTime;

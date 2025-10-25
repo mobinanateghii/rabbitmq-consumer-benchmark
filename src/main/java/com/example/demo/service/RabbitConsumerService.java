@@ -2,7 +2,7 @@ package com.example.demo.service;
 
 import com.example.demo.dto.MessageDto;
 import com.example.demo.dto.MessageLog;
-import com.example.demo.dto.QueueDefinition;
+import com.example.demo.dto.QueueContext;
 import com.example.demo.dto.RabbitScenario;
 import com.example.demo.util.MessageUtils;
 import com.rabbitmq.client.Channel;
@@ -15,18 +15,15 @@ import org.springframework.stereotype.Service;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RabbitConsumerService {
     private final RabbitScenario rabbitScenario;
-    private final AtomicLong messageCount = new AtomicLong();
-    private volatile long startTime = 0;
-    private final Queue<MessageLog> messageLogs = new ConcurrentLinkedQueue<>();
+    private final Map<String, QueueContext> queueContexts = new ConcurrentHashMap<>();
 
     @RabbitListener(
             queues = "#{rabbitScenario.queueNames}",
@@ -34,15 +31,24 @@ public class RabbitConsumerService {
             containerFactory = "rabbitListenerContainerFactory"
     )
     public void consume(MessageDto message, Channel channel, Message rabbitMessage) throws IOException, InterruptedException {
+        String queueName = rabbitMessage.getMessageProperties().getConsumerQueue();
+        String routingKey = rabbitMessage.getMessageProperties().getReceivedRoutingKey();
+
+        QueueContext context = queueContexts.computeIfAbsent(queueName, k -> {
+            QueueContext ctx = new QueueContext();
+            ctx.setRoutingKey(routingKey);;
+            return ctx;
+        });
+
         long deliveryTag = rabbitMessage.getMessageProperties().getDeliveryTag();
         long receivedTime = System.currentTimeMillis();
 
-        if (messageCount.get() == 0) {
-            startTime = receivedTime;
-            log.info("Benchmark started at {}", MessageUtils.formatTimestamp(startTime));
+        if (context.getMessageCount().get() == 0) {
+            context.setStartTime(receivedTime);
+            log.info("Benchmark started for queue {} at {}", queueName, MessageUtils.formatTimestamp(receivedTime));
         }
 
-        long count = messageCount.incrementAndGet();
+        long count = context.getMessageCount().incrementAndGet();
         boolean success = false;
 
         if (rabbitScenario.getProcessingDelayMs() > 0) {
@@ -61,8 +67,9 @@ public class RabbitConsumerService {
             success = true;
         }
 
-        messageLogs.add(MessageLog.builder()
+        context.getMessageLogs().add(MessageLog.builder()
                 .message(message.getContent())
+                .queueName(queueName)
                 .deliveryTag(deliveryTag)
                 .receivedTime(receivedTime)
                 .ackTime(System.currentTimeMillis())
@@ -70,31 +77,35 @@ public class RabbitConsumerService {
                 .build());
 
         if (count % rabbitScenario.getLogInterval() == 0) {
-            log.info("Processed {} messages so far...", count);
+            log.info("Processed {} messages so far for queue {}", count, queueName);
         }
 
         if (message.getTotalStreamCount() > 0 && count == message.getTotalStreamCount()) {
-            log.info("All {} messages received!", message.getTotalStreamCount());
-
-            finalized();
+            log.info("All {} messages received for queue {}", message.getTotalStreamCount(), queueName);
+            finalized(queueName);
         }
     }
 
+    private synchronized void finalized(String queueName) {
+        QueueContext context = queueContexts.get(queueName);
+        if (context == null)
+            return;
 
-    private synchronized void finalized() {
-        // Flush overview CSV
-        flushOverviewCsv();
+        flushOverviewCsv(queueName, context);
 
-        // Flush to detailed per-message CSV
-        flushDetailToCsv();
+        flushDetailToCsv(queueName, context);
 
-        // Reset context for next use
-        resetContext();
+        // Reset context for this queue
+        context.getMessageCount().set(0);
+        context.setStartTime(0);
+        context.getMessageLogs().clear();
+
+        log.info("Consumer context reset for queue {}. Ready for next benchmark run.", queueName);
     }
 
-    private synchronized void flushOverviewCsv() {
-        long duration = System.currentTimeMillis() - startTime;
-        long totalMessages = messageCount.get();
+    private void flushOverviewCsv(String queueName, QueueContext context) {
+        long duration = System.currentTimeMillis() - context.getStartTime();
+        long totalMessages = context.getMessageCount().get();
         double throughput = totalMessages / (duration / 1000.0);
 
         long sumLatency = 0;
@@ -102,7 +113,7 @@ public class RabbitConsumerService {
         long minLatency = Long.MAX_VALUE;
         long successCount = 0;
 
-        for (MessageLog logEntry : messageLogs) {
+        for (MessageLog logEntry : context.getMessageLogs()) {
             long latency = logEntry.getAckTime() - logEntry.getReceivedTime();
             sumLatency += latency;
             maxLatency = Math.max(maxLatency, latency);
@@ -110,22 +121,11 @@ public class RabbitConsumerService {
             if (logEntry.isSuccess())
                 successCount++;
         }
+
         double avgLatency = totalMessages > 0 ? (double) sumLatency / totalMessages : 0;
         double successRate = totalMessages > 0 ? (double) successCount / totalMessages * 100 : 0;
 
-        log.info("Benchmark complete for scenario '{}':", rabbitScenario.getScenarioName());
-        log.info(" - Exchange: {}, ExchangeType: {}", rabbitScenario.getExchangeName(), rabbitScenario.getExchangeType());
-        rabbitScenario.getQueues().forEach(q ->
-                log.info(" - Queue: {}, RoutingKey: {}", q.getName(), q.getRoutingKey()));
-        log.info(" - Total messages: {}", totalMessages);
-        log.info(" - Duration: {} ms", duration);
-        log.info(" - Throughput: {} msg/sec", String.format("%.2f", throughput));
-        log.info(" - Avg latency: {} ms, Max latency: {} ms, Min latency: {} ms",
-                String.format("%.2f", avgLatency), maxLatency, minLatency);
-        log.info(" - Success rate: {}%", String.format("%.2f", successRate));
-
-
-        String fileName = "benchmark_overview_.csv";
+        String fileName = "benchmark_overview_" + ".csv";
         boolean fileExists = new File(fileName).exists();
 
         try (FileWriter writer = new FileWriter(fileName, true)) {
@@ -133,17 +133,12 @@ public class RabbitConsumerService {
                 writer.write("ScenarioName,ExchangeName,QueueName,RoutingKey,ExchangeType,ManualAck,Concurrency,Prefetch,ProcessingDelayMs,LogInterval,TotalMessages,DurationMs,ThroughputMsgPerSec,AvgLatencyMs,MaxLatencyMs,MinLatencyMs,SuccessRatePercent\n");
             }
 
-            String queueNames = String.join(" | ",
-                    rabbitScenario.getQueues().stream().map(QueueDefinition::getName).toList());
-            String queueRoutingKey = String.join(" | ",
-                    rabbitScenario.getQueues().stream().map(QueueDefinition::getRoutingKey).toList());
-
             writer.write(String.format(
                     "%s,%s,%s,%s,%s,%b,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%d,%.2f%n",
                     rabbitScenario.getScenarioName(),
                     rabbitScenario.getExchangeName(),
-                    queueNames,
-                    queueRoutingKey,
+                    queueName,
+                    context.getRoutingKey(),
                     rabbitScenario.getExchangeType(),
                     rabbitScenario.isManualAck(),
                     rabbitScenario.getConcurrency(),
@@ -160,27 +155,27 @@ public class RabbitConsumerService {
             ));
 
             writer.flush();
-            log.info("Saved overview for scenario '{}' to {}", rabbitScenario.getScenarioName(), fileName);
         } catch (IOException e) {
-            log.error("Error writing overview CSV: {}", e.getMessage());
+            log.error("Error writing overview CSV for queue {}: {}", queueName, e.getMessage());
         }
     }
 
-    private synchronized void flushDetailToCsv() {
-        String fileName = String.format("benchmark_detail_results_%s_%d_.csv", rabbitScenario.getScenarioName(), messageLogs.size());
+    private void flushDetailToCsv(String queueName, QueueContext context) {
+        String fileName = String.format("benchmark_detail_results_%s_%s_%d_.csv", rabbitScenario.getScenarioName(), queueName, context.getMessageLogs().size());
         boolean fileExists = new File(fileName).exists();
 
         try (FileWriter writer = new FileWriter(fileName, true)) {
             if (!fileExists) {
-                writer.write("DeliveryTag,ReceivedEpoch,ReceivedTime,AckEpoch,AckTime,LatencyMs,Success,Message\n");
+                writer.write("DeliveryTag,QueueName,ReceivedEpoch,ReceivedTime,AckEpoch,AckTime,LatencyMs,Success,Message\n");
             }
 
-            for (MessageLog logEntry : messageLogs) {
+            for (MessageLog logEntry : context.getMessageLogs()) {
                 long latency = logEntry.getAckTime() - logEntry.getReceivedTime();
 
                 writer.write(String.format(
-                        "%d,%d,%s,%d,%s,%d,%b,%s%n",
+                        "%d,%s,%d,%s,%d,%s,%d,%b,%s%n",
                         logEntry.getDeliveryTag(),
+                        logEntry.getQueueName(),
                         logEntry.getReceivedTime(),
                         MessageUtils.formatTimestamp(logEntry.getReceivedTime()),
                         logEntry.getAckTime(),
@@ -192,18 +187,9 @@ public class RabbitConsumerService {
             }
 
             writer.flush();
-//            messageLogs.clear();
-            log.info("Saved batch to {}", fileName);
-
         } catch (IOException e) {
-            log.error("Error writing CSV: {}", e.getMessage());
+            log.error("Error writing detail CSV for queue {}: {}", queueName, e.getMessage());
         }
     }
 
-    private synchronized void resetContext() {
-        messageCount.set(0);
-        startTime = 0;
-        messageLogs.clear();
-        log.info("Consumer context reset. Ready for next benchmark run.");
-    }
 }

@@ -34,7 +34,7 @@ spring:
 
 myapp:
   rabbitmq:
-    active-scenario: "fanout_broadcast"
+    active-scenario: "direct_parallel"
 
     scenarios:
       direct_sequential:
@@ -78,7 +78,6 @@ myapp:
       topic_high_concurrency:
         exchange-name: topicExchangeTest
         exchange-type: topic
-        queue-name: testQueue
         queues:
           - name: topicQueue1
             routing-key: "test.*"

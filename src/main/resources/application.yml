@@ -29,17 +29,20 @@ spring:
     port: 5672
     username: guest
     password: guest
+    connection:
+      mode: connection
 
 myapp:
   rabbitmq:
-    active-scenario: "fanout_broadcast"
+    active-scenario: "direct_sequential"
 
     scenarios:
       direct_sequential:
-        exchange-name: exchangeTest
+        exchange-name: directExchangeTest
         exchange-type: direct
-        queue-name: testQueue
-        routing-key: testKey
+        queues:
+          - name: testQueue
+            routing-key: testKey
         manual-ack: true
         concurrency: 1
         prefetch: 1
@@ -47,10 +50,11 @@ myapp:
         log-interval: 1000
 
       direct_parallel:
-        exchange-name: exchangeTest
+        exchange-name: directExchangeTest
         exchange-type: direct
-        queue-name: testQueue
-        routing-key: testKey
+        queues:
+          - name: testQueue
+            routing-key: testKey
         manual-ack: true
         concurrency: 5
         prefetch: 5
@@ -58,9 +62,12 @@ myapp:
         log-interval: 1000
 
       fanout_broadcast:
-        exchange-name: exchangeTest
+        exchange-name: fanoutExchangeTest
         exchange-type: fanout
-        queue-name: testQueue
+        queues:
+          - name: fanoutQueue1
+          - name: fanoutQueue2
+          - name: fanoutQueue3
         routing-key: ""          # ignored in fanout
         manual-ack: true
         concurrency: 5
@@ -69,10 +76,14 @@ myapp:
         log-interval: 1000
 
       topic_high_concurrency:
-        exchange-name: exchangeTest
+        exchange-name: topicExchangeTest
         exchange-type: topic
         queue-name: testQueue
-        routing-key: "test.#"
+        queues:
+          - name: topicQueue1
+            routing-key: "test.*"
+          - name: topicQueue2
+            routing-key: "test.#"
         manual-ack: true
         concurrency: 10
         prefetch: 20

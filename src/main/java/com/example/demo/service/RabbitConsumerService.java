@@ -2,6 +2,7 @@ package com.example.demo.service;
 
 import com.example.demo.dto.MessageDto;
 import com.example.demo.dto.MessageLog;
+import com.example.demo.dto.QueueDefinition;
 import com.example.demo.dto.RabbitScenario;
 import com.example.demo.util.MessageUtils;
 import com.rabbitmq.client.Channel;
@@ -27,7 +28,11 @@ public class RabbitConsumerService {
     private volatile long startTime = 0;
     private final Queue<MessageLog> messageLogs = new ConcurrentLinkedQueue<>();
 
-    @RabbitListener(queues = "#{rabbitScenario.queueName}", concurrency = "#{rabbitScenario.concurrency}", containerFactory = "rabbitListenerContainerFactory")
+    @RabbitListener(
+            queues = "#{rabbitScenario.queueNames}",
+            concurrency = "#{rabbitScenario.concurrency}",
+            containerFactory = "rabbitListenerContainerFactory"
+    )
     public void consume(MessageDto message, Channel channel, Message rabbitMessage) throws IOException, InterruptedException {
         long deliveryTag = rabbitMessage.getMessageProperties().getDeliveryTag();
         long receivedTime = System.currentTimeMillis();
@@ -109,9 +114,9 @@ public class RabbitConsumerService {
         double successRate = totalMessages > 0 ? (double) successCount / totalMessages * 100 : 0;
 
         log.info("Benchmark complete for scenario '{}':", rabbitScenario.getScenarioName());
-        log.info(" - Exchange: {}, Queue: {}, RoutingKey: {}, ExchangeType: {}",
-                rabbitScenario.getExchangeName(), rabbitScenario.getQueueName(),
-                rabbitScenario.getRoutingKey(), rabbitScenario.getExchangeType());
+        log.info(" - Exchange: {}, ExchangeType: {}", rabbitScenario.getExchangeName(), rabbitScenario.getExchangeType());
+        rabbitScenario.getQueues().forEach(q ->
+                log.info(" - Queue: {}, RoutingKey: {}", q.getName(), q.getRoutingKey()));
         log.info(" - Total messages: {}", totalMessages);
         log.info(" - Duration: {} ms", duration);
         log.info(" - Throughput: {} msg/sec", String.format("%.2f", throughput));
@@ -128,12 +133,17 @@ public class RabbitConsumerService {
                 writer.write("ScenarioName,ExchangeName,QueueName,RoutingKey,ExchangeType,ManualAck,Concurrency,Prefetch,ProcessingDelayMs,LogInterval,TotalMessages,DurationMs,ThroughputMsgPerSec,AvgLatencyMs,MaxLatencyMs,MinLatencyMs,SuccessRatePercent\n");
             }
 
+            String queueNames = String.join(" | ",
+                    rabbitScenario.getQueues().stream().map(QueueDefinition::getName).toList());
+            String queueRoutingKey = String.join(" | ",
+                    rabbitScenario.getQueues().stream().map(QueueDefinition::getName).toList());
+
             writer.write(String.format(
                     "%s,%s,%s,%s,%s,%b,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%d,%d,%.2f%n",
                     rabbitScenario.getScenarioName(),
                     rabbitScenario.getExchangeName(),
-                    rabbitScenario.getQueueName(),
-                    rabbitScenario.getRoutingKey(),
+                    queueNames,
+                    queueRoutingKey,
                     rabbitScenario.getExchangeType(),
                     rabbitScenario.isManualAck(),
                     rabbitScenario.getConcurrency(),
